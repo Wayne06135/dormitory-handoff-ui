@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownUp, ArrowRight, Bell, Box, CalendarDays, Check, CheckCircle2,
+  ArrowDownUp, ArrowRight, Bell, Box, CalendarDays, Check, CheckCircle2, MessageCircle,
   ChevronDown, ChevronRight, CircleHelp, Clock3, HandHeart, LayoutDashboard,
   ListFilter, Package, Plus, Search, Settings2, ShieldCheck, ShoppingBag,
   Sparkles, Trash2, UserRound, X
 } from 'lucide-react';
 
 const STORAGE_KEY = 'shiguang-dorm-handoff-demo-v2';
+const MESSAGE_KEY = 'shiguang-dorm-messages-v1';
+const REPORT_DATE = '2027-01-07';
+const REPORT_NEXT_DAY = '2027-01-08';
+const PICKUP_DEADLINE = '2027-01-10';
 const DEMO_SELLER = '周以安';
 const DEMO_BUYER = '張同學';
 const initialTimeSlots = [
@@ -47,41 +51,42 @@ function safeOwner(item) {
 const initialItems = [
   {
     id: 'DH-2408', name: '復古金屬檯燈', category: '生活用品', price: 280,
-    buyer: '林同學', contact: 'lin.s•••@school.edu', date: '12/26', slot: '14:00–16:00',
+    buyer: '林同學', contact: 'lin.s•••@school.edu', date: REPORT_DATE, slot: '14:00–16:00',
     place: 'A 區・03 格', status: '待入庫確認', img: pics.lamp, days: 2, history: []
   },
   {
     id: 'DH-2407', name: '人體工學椅', category: '小型家具', price: 650,
-    buyer: '陳同學', contact: 'chen.y•••@school.edu', date: '12/25', slot: '10:00–12:00',
+    buyer: '陳同學', contact: 'chen.y•••@school.edu', date: REPORT_DATE, slot: '10:00–12:00',
     place: 'A 區・01 格', status: '暫存中', img: pics.chair, days: 4, history: []
   },
   {
     id: 'DH-2406', name: '微積分原文書', category: '書籍', price: 150,
-    buyer: '王同學', contact: 'wang.t•••@school.edu', date: '12/24', slot: '14:00–16:00',
+    buyer: '王同學', contact: 'wang.t•••@school.edu', date: REPORT_DATE, slot: '14:00–16:00',
     place: 'A 區・02 格', status: '等待取件', img: pics.books, days: 1, history: []
   },
   {
     id: 'DH-2405', name: '桌上循環扇', category: '生活用品', price: 200,
-    buyer: '張同學', contact: 'chang.l•••@school.edu', date: '12/22', slot: '16:00–18:00',
+    buyer: '張同學', contact: 'chang.l•••@school.edu', date: '2026-12-22', slot: '16:00–18:00',
     place: 'A 區・04 格', status: '待通知雙方', img: pics.fan, days: 0,
     overdueCase: true, notified: false, notifiedBuyer: false, notifiedSeller: false, notifications: [],
     buyerDecision: '', newPickupDate: '', newPickupSlot: '', returnRequestedBy: '',
     handlingMethod: '', processingRecord: '', overdueStep: '待通知雙方', overdueReason: '超過原取件期限，尚未完成取件。', history: [
       { time: '展示案例', text: '買家超過原取件期限，案件進入逾時處理。' }
     ]
-  }
+  },
+  { id: 'DH-2404', name: '木質筆電架', category: '生活用品', price: 180, buyer: '', contact: '透過平台訊息聯絡', date: '', slot: '', place: '面交或住宿組暫存', status: '上架中', img: pics.lamp, days: 0, seller: DEMO_SELLER, history: [] }
 ];
 
 const nav = {
   seller: [
-    ['總覽', 'home', LayoutDashboard], ['交接案件', 'cases', Package], ['登記交件', 'new', Plus]
+    ['總覽', 'home', LayoutDashboard], ['交接案件', 'cases', Package], ['案件訊息', 'messages', MessageCircle], ['登記交件', 'new', Plus]
   ],
   buyer: [
-    ['我的取件', 'home', LayoutDashboard], ['交接進度', 'cases', ArrowDownUp], ['逾時處理', 'overdue', Clock3]
+    ['我的取件', 'home', LayoutDashboard], ['商品瀏覽', 'market', ShoppingBag], ['交接進度', 'cases', ArrowDownUp], ['案件訊息', 'messages', MessageCircle], ['逾時處理', 'overdue', Clock3]
   ],
   admin: [
     ['管理總覽', 'home', LayoutDashboard], ['交接案件', 'cases', Package],
-    ['逾時處理', 'overdue', Clock3], ['空間與時段', 'space', Settings2]
+    ['逾時處理', 'overdue', Clock3], ['案件訊息', 'messages', MessageCircle], ['空間與時段', 'space', Settings2]
   ]
 };
 
@@ -94,7 +99,11 @@ const roleInfo = {
 const completedStatuses = ['已完成', '已取回物品', '已完成處理', '賣家已取回'];
 
 function migrateItem(item) {
-  const next = { ...item, img: imageForItem(item), isTestData: item.id === 'DH-2409' || Boolean(item.isTestData) };
+  const parsedDate = normalizeDate(item.date, 2026);
+  const needsFreshDemoDate = !item.overdueCase && !completedStatuses.includes(item.status) && parsedDate && parsedDate < REPORT_DATE;
+  const parsedPickupDate = normalizeDate(item.newPickupDate, 2026);
+  const needsFreshRebooking = item.overdueCase && ['買家已重新預約', '已補約取件'].includes(item.status) && !completedStatuses.includes(item.status) && parsedPickupDate && parsedPickupDate < REPORT_DATE;
+  const next = { ...item, date: needsFreshDemoDate ? REPORT_DATE : parsedDate || item.date, newPickupDate: needsFreshRebooking ? REPORT_NEXT_DAY : parsedPickupDate || item.newPickupDate, img: imageForItem(item), isTestData: item.id === 'DH-2409' || Boolean(item.isTestData) };
   if (!item.overdueCase) return next;
   let status = item.status;
   if (status === '逾時待處理') status = item.notified ? '等待買家處理' : '待通知雙方';
@@ -125,21 +134,58 @@ function loadItems() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return initialItems;
     const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) && parsed.length ? parsed.map(migrateItem) : initialItems;
+    if (!Array.isArray(parsed) || !parsed.length) return initialItems;
+    const savedItems = parsed.map(migrateItem);
+    return [...savedItems, ...initialItems.filter(seed => !savedItems.some(item => item.id === seed.id))];
   } catch {
     return initialItems;
   }
 }
 
+function loadMessages() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MESSAGE_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).map(([caseId, entries]) => [caseId,
+      Array.isArray(entries) ? entries.filter(entry => entry && typeof entry === 'object' && typeof entry.text === 'string')
+        .map((entry, index) => ({
+          id: typeof entry.id === 'string' ? entry.id : `${caseId}-saved-${index}`,
+          sender: typeof entry.sender === 'string' ? entry.sender : '平台使用者',
+          role: ['seller', 'buyer', 'admin'].includes(entry.role) ? entry.role : 'admin',
+          text: entry.text,
+          time: typeof entry.time === 'string' ? entry.time : '既有訊息'
+        })) : []
+    ]));
+  } catch {
+    return {};
+  }
+}
+
+function normalizeDate(value, legacyYear = 2026) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const legacy = value.match(/^(\d{1,2})\/(\d{1,2})$/);
+  if (legacy) return `${legacyYear}-${legacy[1].padStart(2, '0')}-${legacy[2].padStart(2, '0')}`;
+  return '';
+}
+
 function formatDate(value) {
-  if (!value) return '';
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(date);
+  const normalized = normalizeDate(value, 2026);
+  if (!normalized) return value || '';
+  return normalized.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1/$2/$3');
+}
+
+function formatWeekday(value) {
+  const normalized = normalizeDate(value, 2027);
+  if (!normalized) return '';
+  const [year, month, day] = normalized.split('-').map(Number);
+  const weekday = new Intl.DateTimeFormat('zh-TW', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
+  return `${formatDate(normalized)}（${weekday}）`;
 }
 
 function nowLabel() {
-  return new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+  const time = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+  return `${formatDate(REPORT_DATE)} ${time}`;
 }
 
 function isOverdueActive(item) {
@@ -194,6 +240,11 @@ function App() {
   const [timeSlots, setTimeSlots] = useState(initialTimeSlots);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [focusedCaseId, setFocusedCaseId] = useState('');
+  const [focusedConversationId, setFocusedConversationId] = useState('');
+  const [messages, setMessages] = useState(loadMessages);
+  const [marketCategory, setMarketCategory] = useState('全部分類');
+  const [marketStatus, setMarketStatus] = useState('可預約');
+  const [signedIn, setSignedIn] = useState(() => localStorage.getItem('shiguang-demo-signed-in') === 'yes');
 
   const schools = [
     { name: '青禾大學', dorm: '晨曦宿舍・展示校區', mark: '青' },
@@ -205,16 +256,17 @@ function App() {
   const scopedItems = useMemo(() => {
     if (role === 'admin') return items;
     if (role === 'buyer') return items.filter(item => item.buyer === DEMO_BUYER);
-    return items.filter(item => safeOwner(item) === DEMO_SELLER);
+    return items.filter(item => safeOwner(item) === DEMO_SELLER && item.status !== '上架中');
   }, [items, role]);
   const notificationsForRole = useMemo(() => scopedItems.flatMap(item => (item.notifications || [])
     .filter(notification => notification.audience === role)
     .map(notification => ({ ...notification, itemId: item.id, itemName: item.name }))), [role, scopedItems]);
   const unreadCount = notificationsForRole.filter(notification => notification.unread).length;
-  const originalIds = new Set(initialItems.map(item => item.id));
-  const releasedBaseSlots = items.filter(item => originalIds.has(item.id) && completedStatuses.includes(item.status)).length;
-  const activeNewReservations = items.filter(item => !originalIds.has(item.id) && !completedStatuses.includes(item.status)).length;
-  const availableSlots = Math.max(0, 4 + releasedBaseSlots - activeNewReservations);
+  const occupiedSlotNumbers = new Set(items
+    .filter(item => !completedStatuses.includes(item.status) && item.status !== '上架中')
+    .map(item => Number(item.place?.match(/A\s*區・(\d{2}) 格/)?.[1]))
+    .filter(number => Number.isInteger(number) && number >= 1 && number <= 10));
+  const availableSlots = Math.max(0, 10 - occupiedSlotNumbers.size);
   const activeItems = useMemo(() => scopedItems.filter(item =>
     `${item.name} ${item.id} ${item.buyer} ${item.status} ${item.buyerDecision || ''}`.toLowerCase().includes(query.toLowerCase())
   ), [scopedItems, query]);
@@ -222,6 +274,8 @@ function App() {
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch { /* local preview may disable storage */ }
   }, [items]);
+  useEffect(() => { try { localStorage.setItem(MESSAGE_KEY, JSON.stringify(messages)); } catch { /* local preview may disable storage */ } }, [messages]);
+  useEffect(() => { if (signedIn && !localStorage.getItem('shiguang-demo-guide-done')) setModal(current => current || 'onboarding'); }, [signedIn]);
 
   useEffect(() => {
     if (!modal) return undefined;
@@ -257,7 +311,7 @@ function App() {
     if (role !== 'admin') return;
     const current = items.find(item => item.id === id);
     if (!current || !current.overdueCase || !isOverdueActive(current)) return;
-    const message = `DH-2405 逾時案件通知：${current.name} 已超過原取件期限，請查看案件並回覆後續安排。`;
+    const message = `${current.id} 逾時案件通知：${current.name} 原取件安排 ${formatDate(current.date)} ${current.slot} 已逾期，請查看案件並回覆後續安排。`;
     const nextBuyerNotified = current.notifiedBuyer || recipients.includes('buyer');
     const nextSellerNotified = current.notifiedSeller || recipients.includes('seller');
     const nextStatus = nextBuyerNotified && nextSellerNotified && current.status === '待通知雙方' ? '等待買家處理' : current.status;
@@ -272,21 +326,30 @@ function App() {
 
   const notifyBuyerPickup = id => {
     if (role !== 'admin') return;
-    updateItem(id, { status: '等待取件' }, '住宿組已在系統內通知買家取件。', ['buyer']);
+    const item = items.find(value => value.id === id);
+    if (!item || item.status !== '暫存中') { setNotice('通知未送出：案件目前不是已入庫狀態。'); return; }
+    updateItem(id, { status: '等待取件' }, `住宿組已通知買家於 ${formatDate(item.date)} ${item.slot} 取件。`, ['buyer']);
   };
 
   const reschedulePickup = (id, date, slot) => {
     const item = items.find(value => value.id === id);
-    if (role !== 'buyer' || item?.status !== '等待買家處理' || !item.notifiedBuyer) return;
+    const validSlot = timeSlots.some(value => value.open && value.time === slot);
+    if (role !== 'buyer' || item?.buyer !== DEMO_BUYER || item.status !== '等待買家處理' || !item.notifiedBuyer || !date || date < REPORT_DATE || !validSlot) {
+      setNotice('重新預約未完成：請選擇 2027/01/07 之後的日期與住宿組開放時段。');
+      return;
+    }
     updateItem(id, {
     status: '買家已重新預約', overdueStep: '買家已重新預約', buyerDecision: '重新預約取件',
     newPickupDate: date, newPickupSlot: slot
-    }, '買家已重新預約取件。', ['seller']);
+    }, `買家已重新預約 ${formatDate(date)} ${slot} 取件。`, ['seller']);
   };
 
   const requestSellerReturn = id => {
     const item = items.find(value => value.id === id);
-    if (role !== 'seller' || item?.status !== '等待買家處理' || !item.notifiedSeller || item.buyerDecision) return;
+    if (role !== 'seller' || !item || safeOwner(item) !== DEMO_SELLER || item.status !== '等待買家處理' || !item.notifiedSeller || item.buyerDecision) {
+      setNotice('取回申請未送出：請確認案件屬於目前賣家且住宿組已通知。');
+      return;
+    }
     updateItem(id, {
       status: '待住宿組確認取回', overdueStep: '賣家申請取回，待住宿組確認',
       returnRequestedBy: 'seller', sellerReturnRequestedAt: nowLabel()
@@ -295,7 +358,10 @@ function App() {
 
   const consentDisposal = id => {
     const item = items.find(value => value.id === id);
-    if (role !== 'buyer' || item?.status !== '等待買家處理' || !item.notifiedBuyer) return;
+    if (role !== 'buyer' || !item || item.buyer !== DEMO_BUYER || item.status !== '等待買家處理' || !item.notifiedBuyer) {
+      setNotice('後續處理未送出：請確認案件屬於目前買家且住宿組已通知。');
+      return;
+    }
     updateItem(id, {
       status: '買家同意捐贈／回收', overdueStep: '買家同意捐贈／回收', buyerDecision: '買家同意捐贈／回收', buyerConsentAt: nowLabel()
     }, '買家已同意不再取回物品，等待住宿組安排捐贈或回收。', ['seller', 'admin']);
@@ -326,7 +392,10 @@ function App() {
 
   const completeRescheduledPickup = id => {
     const item = items.find(value => value.id === id);
-    if (role !== 'buyer' || item?.status !== '買家已重新預約') return;
+    if (role !== 'buyer' || !item || item.buyer !== DEMO_BUYER || item.status !== '買家已重新預約') {
+      setNotice('取件確認未完成：請確認案件屬於目前買家且已重新預約。');
+      return;
+    }
     updateItem(id, {
       status: '已完成', overdueStep: '已完成', place: '已完成取件', completedAt: nowLabel()
     }, '買家已確認完成補約取件，案件完成。', ['seller', 'admin']);
@@ -339,6 +408,10 @@ function App() {
   };
 
   const createItem = form => {
+    if (role !== 'seller' || !form.date || form.date < REPORT_DATE || !timeSlots.some(value => value.open && value.time === form.slot) || availableSlots === 0) {
+      setNotice('交件預約未送出：請確認日期、開放時段與暫存空位。');
+      return;
+    }
     const existingIds = items.map(item => Number(item.id.replace('DH-', ''))).filter(Number.isFinite);
     const id = `DH-${Math.max(2408, ...existingIds) + 1}`;
     const categoryImages = imageForItem(form);
@@ -352,6 +425,23 @@ function App() {
     setSchoolMenu(false);
     setAccountMenu(false);
     setNotice('交件資料已送出，等待住宿組確認。');
+  };
+
+  const reserveItem = id => {
+    if (role !== 'buyer') { setNotice('目前角色無法預約商品，請切換至買家視角。'); return false; }
+    const item = items.find(value => value.id === id);
+    if (!item || item.status !== '上架中' || item.buyer) { setNotice('預約未成功：商品已不在上架狀態或已有人預約。'); return false; }
+    updateItem(id, { buyer: DEMO_BUYER, contact: '透過平台案件訊息聯絡', status: '待入庫確認', place: '待住宿組安排', reservationDate: REPORT_DATE, pickupDeadline: PICKUP_DEADLINE, date: REPORT_NEXT_DAY, slot: '14:00–16:00' }, `買家於 ${formatDate(REPORT_DATE)} 預約，取件安排為 ${formatDate(REPORT_NEXT_DAY)} 14:00–16:00，等待住宿組確認。`, ['seller', 'admin']);
+    setFocusedConversationId(id);
+    setPage('messages');
+    return true;
+  };
+  const sendMessage = (id, text) => {
+    if (!id || !text.trim()) return;
+    const caseItem = items.find(item => item.id === id);
+    if (!caseItem || (role === 'seller' && safeOwner(caseItem) !== DEMO_SELLER) || (role === 'buyer' && caseItem.buyer !== DEMO_BUYER)) return;
+    const sender = role === 'seller' ? DEMO_SELLER : role === 'buyer' ? DEMO_BUYER : '住宿組';
+    setMessages(current => ({ ...current, [id]: [...(current[id] || []), { id: `${Date.now()}-${Math.random()}`, sender, role, text: text.trim(), time: nowLabel() }] }));
   };
 
   const openDetail = id => setModal(`detail:${id}`);
@@ -382,6 +472,7 @@ function App() {
     setNotificationOpen(false);
   };
 
+  if (!signedIn) return <LoginScreen onLogin={(nextRole) => { setRole(nextRole); setSignedIn(true); localStorage.setItem('shiguang-demo-signed-in', 'yes'); }} />;
   return <div className="app-shell">
     <aside className="sidebar">
       <button className="brand" onClick={() => go('home')} aria-label="返回首頁">
@@ -477,7 +568,7 @@ function App() {
         {page === 'new'
           ? <NewForm onCancel={() => go('home')} onSubmit={createItem} availableSlots={availableSlots} timeSlots={timeSlots} />
           : page === 'space'
-            ? <SpacePage onNotice={setNotice} timeSlots={timeSlots} onToggleTimeSlot={toggleTimeSlot} occupiedSlots={12 - availableSlots} availableSlots={availableSlots} />
+            ? <SpacePage items={items} onUpdate={updateItem} onOpen={openDetail} onNotice={setNotice} timeSlots={timeSlots} onToggleTimeSlot={toggleTimeSlot} occupiedSlots={10 - availableSlots} availableSlots={availableSlots} />
             : page === 'overdue'
               ? <OverduePage
                   role={role} items={currentOverdueItems} onNotify={(id) => notifyRecipients(id, ['buyer', 'seller'])}
@@ -489,26 +580,58 @@ function App() {
                   onCompletePickup={completeRescheduledPickup} onOpenDetail={openDetail}
                   onReset={() => setModal('reset-overdue')}
                 />
+              : page === 'market' && role === 'buyer'
+                ? <MarketPage items={items} category={marketCategory} setCategory={setMarketCategory} status={marketStatus} setStatus={setMarketStatus} onOpen={openDetail} onReserve={reserveItem} />
+                : page === 'messages'
+                ? <MessagesPage role={role} items={scopedItems.filter(item => item.buyer || item.status !== '上架中')} messages={messages} initialItemId={focusedConversationId} onSend={sendMessage} onOpen={openDetail} />
               : page === 'cases'
                 ? <CasesPage role={role} items={activeItems} query={query} setQuery={setQuery} update={updateItem} onNotifyBuyer={notifyBuyerPickup} setModal={setModal} setPage={go} />
-                : <Dashboard role={role} items={scopedItems} setPage={go} setModal={setModal} openOverdue={id => { setFocusedCaseId(id); setPage('overdue'); }} school={schools[school]} occupiedSlots={12 - availableSlots} />}
+                : <Dashboard role={role} items={scopedItems} setPage={go} setModal={setModal} openOverdue={id => { setFocusedCaseId(id); setPage('overdue'); }} school={schools[school]} occupiedSlots={10 - availableSlots} />}
       </div>
     </main>
 
     {modal && <Modal
-      name={modal} close={() => setModal('')} items={scopedItems} role={role} update={updateItem} setPage={go}
+      name={modal} close={() => setModal('')} items={role === 'buyer' ? items : scopedItems} role={role} update={updateItem} setPage={go} timeSlots={timeSlots}
       onReschedule={reschedulePickup} onRetrieve={requestSellerReturn} onConsent={consentDisposal}
       onCompletePickup={completeRescheduledPickup} onReset={resetOverdueDemo}
       onOpenReschedule={id => setModal(`reschedule:${id}`)} onOpenConsent={id => setModal(`consent:${id}`)}
       onNotifyRecipients={notifyRecipients} onNotifyBuyer={notifyBuyerPickup}
       onConfirmSellerReturn={confirmSellerReturn} onFinalize={finalizeDisposal} onDeleteTest={deleteTestCase}
       onOpenDeleteTest={id => setModal(`delete-test:${id}`)}
-      onStartFinalProcessing={startFinalProcessing}
+      onStartFinalProcessing={startFinalProcessing} onReserve={reserveItem}
     />}
     <nav className="mobile-nav" aria-label="主要導覽">
-      {nav[role].slice(0, 4).map(([label, id, Icon]) => <button key={id} className={page === id ? 'selected' : ''} onClick={() => go(id)}><Icon size={18} /><span>{label}</span></button>)}
+      {nav[role].map(([label, id, Icon]) => <button key={id} className={page === id ? 'selected' : ''} onClick={() => go(id)}><Icon size={18} /><span>{label}</span></button>)}
     </nav>
   </div>;
+}
+
+function MarketPage({ items, category, setCategory, status, setStatus, onOpen, onReserve }) {
+  const categories = ['全部分類', ...new Set(items.map(item => item.category).filter(Boolean))];
+  const visible = items.filter(item => (category === '全部分類' || item.category === category) && (status === '全部狀態' || (status === '可預約' ? item.status === '上架中' : item.status !== '上架中')));
+  return <section className="panel market-panel"><div className="panel-head"><div><h3>校園好物</h3><p>查看商品資訊，預約後會建立專屬交接案件</p></div><ShoppingBag size={20} /></div>
+    <div className="market-filters"><label>分類<select value={category} onChange={event => setCategory(event.target.value)}>{categories.map(value => <option key={value}>{value}</option>)}</select></label><label>狀態<select value={status} onChange={event => setStatus(event.target.value)}><option>可預約</option><option>全部狀態</option><option>已預約或交接中</option></select></label></div>
+    <div className="market-grid">{visible.map(item => <article className="market-card" key={item.id}><button className="market-image" onClick={() => onOpen(item.id)}><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><Tag tone={statusTone(item.status)}>{item.status}</Tag></button><div className="market-card-copy"><small>{item.category} · {item.id}</small><h3>{item.name}</h3><p>賣家：{safeOwner(item)}</p><strong>NT$ {item.price}</strong><div className="market-card-actions"><Button kind="outline" onClick={() => onOpen(item.id)}>商品詳情</Button><Button disabled={item.status !== '上架中' || Boolean(item.buyer)} onClick={() => onReserve(item.id)}>{item.status === '上架中' ? '預約商品' : '目前不可預約'}</Button></div></div></article>)}</div>
+    {!visible.length && <p className="notification-empty">目前沒有符合條件的商品。</p>}
+  </section>;
+}
+
+function LoginScreen({ onLogin }) {
+  const [account, setAccount] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState('buyer');
+  return <main className="login-screen"><section className="login-card"><div className="login-brand"><span><Box size={23} /></span><div><b>拾光宿舍交接平台</b><small>DORM HANDOFF</small></div></div><span className="eyebrow">CAMPUS SECONDHAND HANDOFF</span><h1>讓好物，安心交接。</h1><p>連結校園二手交易與宿舍暫存流程，讓每次交接都有清楚的下一步。</p><form onSubmit={event => { event.preventDefault(); onLogin(role); }}><label>學號或使用者<input required value={account} onChange={event => setAccount(event.target.value)} placeholder="輸入展示用帳號" /></label><label>密碼<input required type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="任意輸入即可登入" /></label><label>登入展示角色<select value={role} onChange={event => setRole(event.target.value)}><option value="buyer">買家</option><option value="seller">賣家</option><option value="admin">住宿組管理者</option></select></label><Button type="submit" icon={ArrowRight}>模擬登入</Button></form><small className="login-note">前端展示登入，不會驗證或保存密碼。登入後可從上方切換三種角色。</small></section><aside className="login-aside"><div className="login-art"><ShoppingBag size={46} /></div><h2>交易談妥，交接交給拾光接力。</h2><div className="login-steps"><span>商品瀏覽</span><ArrowRight size={15} /><span>住宿組暫存</span><ArrowRight size={15} /><span>買家取件</span></div></aside></main>;
+}
+
+function MessagesPage({ role, items, messages, initialItemId, onSend, onOpen }) {
+  const conversations = items.filter(item => item.buyer || (messages[item.id] || []).length);
+  const [selected, setSelected] = useState(initialItemId || conversations[0]?.id || '');
+  const [draft, setDraft] = useState('');
+  useEffect(() => { if (initialItemId && conversations.some(item => item.id === initialItemId)) setSelected(initialItemId); }, [initialItemId, items]);
+  const current = conversations.find(item => item.id === selected) || conversations[0];
+  const entries = current ? messages[current.id] || [] : [];
+  return <div className="messages-layout"><section className="panel conversation-list"><div className="panel-head"><div><h3>案件對話</h3><p>{conversations.length} 筆案件</p></div><MessageCircle size={19} /></div>{conversations.map(item => <button key={item.id} className={`conversation-row ${current?.id === item.id ? 'active' : ''}`} onClick={() => setSelected(item.id)}><img src={item.img || fallbackPic} alt="" onError={handleImageError} /><span><b>{item.name}</b><small>{item.id} · {item.status}</small><small>{(messages[item.id] || []).length ? (messages[item.id] || []).at(-1).text : '開始案件溝通'}</small></span>{(messages[item.id] || []).length > 0 && <em>{messages[item.id].length}</em>}</button>)}{!conversations.length && <p className="notification-empty">預約商品或建立案件後，對話會顯示在這裡。</p>}</section>
+    <section className="panel chat-panel">{current ? <><div className="chat-head"><div><b>{role === 'seller' ? current.buyer || '買家' : role === 'buyer' ? safeOwner(current) : `${safeOwner(current)} / ${current.buyer || '買家'}`}</b><small>{current.name} · {current.id}　<Tag tone={statusTone(current.status)}>{current.status}</Tag></small></div><Button kind="outline" onClick={() => onOpen(current.id)}>案件詳情</Button></div><div className="chat-messages">{entries.length ? entries.map(entry => <div key={entry.id} className={`chat-message ${entry.role === role ? 'mine' : ''}`}><small>{entry.sender}</small><p>{entry.text}</p><time>{entry.time}</time></div>) : <div className="chat-empty"><MessageCircle size={24} /><b>這是案件專屬對話</b><span>交件與取件安排可以在這裡討論。</span></div>}</div><form className="chat-compose" onSubmit={event => { event.preventDefault(); onSend(current.id, draft); setDraft(''); }}><input value={draft} onChange={event => setDraft(event.target.value)} placeholder="輸入案件訊息…" aria-label="輸入案件訊息" /><Button type="submit" disabled={!draft.trim()} icon={ArrowRight}>送出</Button></form></> : <div className="chat-empty"><MessageCircle size={28} /><b>尚無案件對話</b><span>預約商品後，買賣雙方即可在案件中溝通。</span></div>}</section></div>;
 }
 
 function Dashboard({ role, items, setPage, setModal, school, openOverdue, occupiedSlots }) {
@@ -520,7 +643,7 @@ function Dashboard({ role, items, setPage, setModal, school, openOverdue, occupi
       : items.slice(0, 3);
 
   const cards = role === 'admin' ? [
-    ['暫存使用量', `${occupiedSlots} / 12`, '格位使用中', 'space', Box, 'blue'],
+    ['暫存使用量', `${occupiedSlots} / 10`, '格位使用或保留', 'space', Box, 'blue'],
     ['待確認交件', String(items.filter(item => item.status === '待入庫確認').length), '件待核對', 'cases', Package, 'violet'],
     ['等待取件', String(items.filter(item => item.status === '等待取件' || item.status === '買家已重新預約').length), '件已完成入庫', 'cases', ShoppingBag, 'green'],
     ['逾時案件', String(overdueItems.length), '件需要處理', 'overdue', Clock3, 'orange']
@@ -558,7 +681,7 @@ function Dashboard({ role, items, setPage, setModal, school, openOverdue, occupi
       <Bell size={18} /><span><b>住宿組通知：逾時案件需要留意</b><small>{overdueItems.find(item => item.notifiedSeller).name}・案件 {overdueItems.find(item => item.notifiedSeller).id}，可查看進度或申請取回。</small></span><ChevronRight size={17} />
     </button>}
 
-    <div className="section-heading"><div><h2>{role === 'admin' ? '管理概況' : role === 'buyer' ? '取件一覽' : '本週交接概況'}</h2><p>即時掌握案件狀態與下一步</p></div><span className="today"><CalendarDays size={15} /> 12 月 26 日・週六</span></div>
+    <div className="section-heading"><div><h2>{role === 'admin' ? '管理概況' : role === 'buyer' ? '取件一覽' : '本週交接概況'}</h2><p>即時掌握案件狀態與下一步</p></div><span className="today"><CalendarDays size={15} /> {formatWeekday(REPORT_DATE)}</span></div>
     <div className="stat-grid">{cards.map(([label, value, sub, target, Icon, color]) => <button key={label} className="stat-card" onClick={() => setPage(target)}>
       <div className={`stat-icon ${color}`}><Icon size={18} /></div><div className="stat-info"><span>{label}</span><strong>{value}</strong><small>{sub}</small></div><ChevronRight className="stat-arrow" size={16} />
     </button>)}</div>
@@ -578,13 +701,13 @@ function Dashboard({ role, items, setPage, setModal, school, openOverdue, occupi
 
 function NewForm({ onCancel, onSubmit, availableSlots, timeSlots }) {
   const openSlots = timeSlots.filter(slot => slot.open);
-  const [value, setValue] = useState(() => ({ name: '', category: '生活用品', price: '', buyer: '', contact: '', date: '2026-12-26', slot: (timeSlots.find(slot => slot.open) || timeSlots[0])?.time || '' }));
+  const [value, setValue] = useState(() => ({ name: '', category: '生活用品', price: '', buyer: '', contact: '', date: REPORT_DATE, slot: (timeSlots.find(slot => slot.open) || timeSlots[0])?.time || '' }));
   const large = value.category === '大型家具';
   const set = (key, next) => setValue(current => ({ ...current, [key]: next }));
   return <div className="form-layout"><section className="panel form-panel">
     <div className="form-intro"><div className="stat-icon blue"><Package size={19} /></div><div><h3>交件資料</h3><p>填寫交易談妥後的物品與聯絡資訊</p></div></div>
     {large && <div className="alert warning"><CircleHelp size={17} /><span><b>大型家具不適用暫存交接</b><small>請由買賣雙方自行安排時間與搬運方式。</small></span></div>}
-    <form onSubmit={event => { event.preventDefault(); if (!large && openSlots.some(slot => slot.time === value.slot)) onSubmit({ ...value, price: Number(value.price || 0), date: formatDate(value.date) }); }}>
+    <form onSubmit={event => { event.preventDefault(); if (!large && value.date >= REPORT_DATE && openSlots.some(slot => slot.time === value.slot)) onSubmit({ ...value, price: Number(value.price || 0) }); }}>
       <label>商品名稱 <em>*</em><input required placeholder="例如：復古金屬檯燈" value={value.name} onChange={event => set('name', event.target.value)} /></label>
       <div className="form-row">
         <label>商品類型 <em>*</em><select value={value.category} onChange={event => set('category', event.target.value)}><option>生活用品</option><option>書籍</option><option>3C 配件</option><option>小型家具</option><option>大型家具</option></select></label>
@@ -594,7 +717,7 @@ function NewForm({ onCancel, onSubmit, availableSlots, timeSlots }) {
       <label>買家聯絡方式 <em>*</em><input required placeholder="校園信箱或電話" value={value.contact} onChange={event => set('contact', event.target.value)} /><small className="help">僅供本次交接聯繫，畫面以模擬資料展示。</small></label>
       <div className="form-divider" />
       <div className="form-intro"><div className="stat-icon violet"><CalendarDays size={19} /></div><div><h3>預約交件時段</h3><p>以下為展示用時段與暫存狀況</p></div></div>
-      <div className="form-row"><label>預計交件日期<input type="date" required value={value.date} onChange={event => set('date', event.target.value)} /></label><label>開放時段<select value={openSlots.some(slot => slot.time === value.slot) ? value.slot : openSlots[0]?.time || ''} onChange={event => set('slot', event.target.value)} disabled={!openSlots.length}>{openSlots.length ? openSlots.map(slot => <option key={slot.time}>{slot.time}</option>) : <option value="">目前沒有開放時段</option>}</select></label></div>
+      <div className="form-row"><label>預計交件日期<input type="date" min={REPORT_DATE} required value={value.date} onChange={event => set('date', event.target.value)} /></label><label>開放時段<select value={openSlots.some(slot => slot.time === value.slot) ? value.slot : openSlots[0]?.time || ''} onChange={event => set('slot', event.target.value)} disabled={!openSlots.length}>{openSlots.length ? openSlots.map(slot => <option key={slot.time}>{slot.time}</option>) : <option value="">目前沒有開放時段</option>}</select></label></div>
       {!openSlots.length && <div className="alert warning"><Clock3 size={17} /><span><b>目前沒有開放交件時段</b><small>請等待住宿組重新開放時段後再登記。</small></span></div>}
       <div className={`capacity ${availableSlots === 0 ? 'capacity-full' : ''}`}><div className="capacity-icon"><Box size={17} /></div><span><b>{availableSlots === 0 ? '展示暫存空間目前額滿' : `展示暫存狀況：尚有 ${availableSlots} 個位置`}</b><small>{availableSlots === 0 ? '目前先暫停預約，待有空位釋出後再安排。' : '實際空位與時段以管理端設定為準'}</small></span><Tag tone={availableSlots === 0 ? 'red' : 'green'}>{availableSlots === 0 ? '暫停預約' : '可預約'}</Tag></div>
       <div className="form-actions"><Button kind="ghost" onClick={onCancel}>取消</Button><Button type="submit" icon={ArrowRight} disabled={large || availableSlots === 0 || !openSlots.length}>送出交件預約</Button></div>
@@ -623,7 +746,7 @@ function CasesPage({ role, items, query, setQuery, update, onNotifyBuyer, setMod
       {filtered.map(item => <div className="table-row" key={item.id}>
         <button className="table-product" onClick={() => setModal(`detail:${item.id}`)}><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><span><b>{item.name}</b><small>{item.id}　·　NT$ {item.price}</small></span></button>
         <div className="party"><b>{role === 'buyer' ? '周以安（賣家）' : role === 'seller' ? item.buyer : `周以安 → ${item.buyer}`}</b><small>校園交接預約</small></div>
-        <div className="arrange"><b><CalendarDays size={14} />{item.newPickupDate ? formatDate(item.newPickupDate) : item.date}</b><small><Clock3 size={13} />{item.newPickupSlot || item.slot} {item.place !== '待住宿組安排' && `· ${item.place}`}</small></div>
+        <div className="arrange"><b><CalendarDays size={14} />{item.newPickupDate ? formatDate(item.newPickupDate) : formatDate(item.date)}</b><small><Clock3 size={13} />{item.newPickupSlot || item.slot} {item.place !== '待住宿組安排' && `· ${item.place}`}</small>{item.reservationDate && <small>預約日期：{formatDate(item.reservationDate)}</small>}</div>
         <div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
         <div className="row-actions"><button className="view-button" onClick={() => setModal(`detail:${item.id}`)}>詳情 <ChevronRight size={14} /></button>
           {role === 'admin' && item.status === '待入庫確認' && <button className="small-action" onClick={() => update(item.id, { status: '暫存中', place: 'A 區・05 格' }, '住宿組已確認物品入庫。')}>確認入庫</button>}
@@ -662,7 +785,7 @@ function OverduePage({ role, items, onNotify, onNotifyRecipient, onRequestSeller
 
 function BuyerOverdueCard({ item, onReschedule, onConsent, onCompletePickup, onOpenDetail }) {
   return <section className="panel overdue-card buyer-overdue-card">
-    <div className="overdue-card-head"><div className="overdue-product"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><span className="eyebrow">OVERDUE CASE · {item.id}</span><h3>{item.name}</h3><p>賣家：{DEMO_SELLER}　·　原取件安排：{item.date} {item.slot}</p></div></div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
+    <div className="overdue-card-head"><div className="overdue-product"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><span className="eyebrow">OVERDUE CASE · {item.id}</span><h3>{item.name}</h3><p>賣家：{DEMO_SELLER}　·　原取件安排：{formatDate(item.date)} {item.slot}</p></div></div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
     <div className="overdue-summary"><div><span>原暫存位置</span><b>{item.place}</b></div><div><span>住宿組通知</span><b>{item.notifiedBuyer ? '已通知買家' : '尚未通知買家'}</b></div><div><span>目前選擇</span><b>{item.buyerDecision || '尚未選擇'}</b></div></div>
     {item.status === '待通知雙方' && <div className="decision-wait"><Clock3 size={17} /><span><b>等待住宿組通知</b><small>收到住宿組系統通知後，才能選擇後續方式。</small></span></div>}
     {item.status === '等待買家處理' && item.notifiedBuyer && <div className="buyer-decision-area"><div><b>請選擇後續處理方式</b><p>你可以重新預約取件，或同意不再取回物品，由住宿組安排捐贈或回收。</p></div><div className="overdue-actions"><Button icon={CalendarDays} onClick={() => onReschedule(item.id)}>重新預約取件</Button><Button kind="ghost" icon={HandHeart} onClick={() => onConsent(item.id)}>同意不再取回</Button></div></div>}
@@ -676,7 +799,7 @@ function BuyerOverdueCard({ item, onReschedule, onConsent, onCompletePickup, onO
 
 function SellerOverdueCard({ item, onRequestReturn, onOpenDetail }) {
   return <section className="panel overdue-card seller-overdue-card">
-    <div className="overdue-card-head"><div className="overdue-product"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><span className="eyebrow">OVERDUE CASE · {item.id}</span><h3>{item.name}</h3><p>案件編號 {item.id}　·　原預約時段：{item.date} {item.slot}</p></div></div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
+    <div className="overdue-card-head"><div className="overdue-product"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><span className="eyebrow">OVERDUE CASE · {item.id}</span><h3>{item.name}</h3><p>案件編號 {item.id}　·　原預約時段：{formatDate(item.date)} {item.slot}</p></div></div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
     <div className="overdue-summary"><div><span>逾時原因</span><b>{item.overdueReason || '超過原取件期限，尚未完成取件。'}</b></div><div><span>住宿組通知賣家</span><b>{item.notifiedSeller ? '已通知' : '尚未通知'}</b></div><div><span>買家目前進度</span><b>{item.buyerDecision || item.overdueStep || '等待買家處理'}</b></div></div>
     {item.status === '等待買家處理' && item.notifiedSeller && !item.buyerDecision && <div className="buyer-decision-area"><div><b>你可以申請取回物品</b><p>送出後由住宿組確認實際取回；買家尚未選擇處理方式。</p></div><Button icon={Package} onClick={() => onRequestReturn(item.id)}>我要取回物品</Button></div>}
     {item.status === '待住宿組確認取回' && item.returnRequestedBy === 'seller' && <div className="decision-wait"><Package size={17} /><span><b>賣家已申請取回，待住宿組確認</b><small>住宿組確認實際取回後會更新案件狀態。</small></span></div>}
@@ -691,7 +814,7 @@ function AdminOverdueCard({ item, onNotify, onNotifyRecipient, onConfirmReturn, 
   const [method, setMethod] = useState('捐贈');
   const [record, setRecord] = useState('已取得買家同意，依選定方式完成物品處理。');
   return <section className="panel overdue-card admin-overdue-card">
-    <div className="overdue-card-head"><div className="overdue-product"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><span className="eyebrow">OVERDUE CASE · {item.id}</span><h3>{item.name}</h3><p>賣家：{DEMO_SELLER}　·　買家：{item.buyer}　·　原取件：{item.date} {item.slot}</p></div></div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
+    <div className="overdue-card-head"><div className="overdue-product"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><span className="eyebrow">OVERDUE CASE · {item.id}</span><h3>{item.name}</h3><p>賣家：{DEMO_SELLER}　·　買家：{item.buyer}　·　原取件：{formatDate(item.date)} {item.slot}</p></div></div><Tag tone={statusTone(item.status)}>{item.status}</Tag></div>
     <div className="overdue-summary"><div><span>買家通知</span><b>{item.notifiedBuyer ? '已通知' : '待通知'}</b></div><div><span>賣家通知</span><b>{item.notifiedSeller ? '已通知' : '待通知'}</b></div><div><span>買家安排</span><b>{item.newPickupDate ? `${formatDate(item.newPickupDate)}・${item.newPickupSlot}` : item.buyerDecision || '尚未選擇'}</b></div><div><span>賣家取回申請</span><b>{item.returnRequestedBy === 'seller' ? '已提出' : '尚未提出'}</b></div></div>
     <div className="admin-progress"><span>目前處理進度</span><b>{item.overdueStep || item.status}</b></div>
     {item.status === '待通知雙方' && <div className="admin-action-area"><div><b>通知買家及賣家</b><p>建立雙方各自的拾光系統內通知。</p></div><Button icon={Bell} onClick={() => onNotify(item.id)}>通知買家及賣家</Button></div>}
@@ -713,35 +836,47 @@ function AdminOverdueCard({ item, onNotify, onNotifyRecipient, onConfirmReturn, 
   </section>;
 }
 
-function SpacePage({ onNotice, timeSlots, onToggleTimeSlot, occupiedSlots, availableSlots }) {
-  return <><div className="space-summary"><section className="panel capacity-panel"><div className="panel-head"><div><h3>暫存空間使用概況</h3><p>目前空間配置・展示用模擬資料</p></div><div className="stat-icon blue"><Box size={19} /></div></div>
-    <div className="capacity-numbers"><strong>{occupiedSlots}<span> / 12</span></strong><span>格位使用中</span><Tag tone={availableSlots ? 'green' : 'red'}>尚有 {availableSlots} 格</Tag></div><div className="progress"><span style={{ width: `${(occupiedSlots / 12) * 100}%` }} /></div><div className="progress-label"><span>已使用 {occupiedSlots} 格</span><span>展示容量 12 格</span></div>
-    <div className="slot-grid">{Array.from({ length: 12 }, (_, index) => <div key={index} className={index < occupiedSlots ? 'occupied' : 'vacant'} title={`A 區・${String(index + 1).padStart(2, '0')} 格`}>{index < occupiedSlots ? <Package size={14} /> : <span>{String(index + 1).padStart(2, '0')}</span>}</div>)}</div><div className="legend"><span><i className="occupied" />使用中</span><span><i />可使用</span></div>
-  </section><section className="panel hours-panel"><div className="panel-head"><div><h3>今日開放時段</h3><p>12 月 26 日・週六</p></div><Button kind="outline" icon={Settings2} onClick={() => onNotice('時段設定為展示操作；此項不會連接正式預約資料。')}>編輯時段</Button></div>
+function SpacePage({ items, onUpdate, onOpen, onNotice, timeSlots, onToggleTimeSlot, occupiedSlots, availableSlots }) {
+  const [slotChoice, setSlotChoice] = useState({});
+  const managed = items.filter(item => !completedStatuses.includes(item.status) && item.status !== '上架中');
+  const slotItem = (number) => items.find(item => !completedStatuses.includes(item.status) && item.place?.includes(`・${String(number).padStart(2, '0')} 格`));
+  const checkin = item => {
+    const assigned = Number(item.place?.match(/・(\d{2}) 格/)?.[1]);
+    const assignedToThisItem = assigned && slotItem(assigned)?.id === item.id;
+    const number = Number(slotChoice[item.id] || (assignedToThisItem ? assigned : '') || Array.from({ length: 10 }, (_, i) => i + 1).find(i => !slotItem(i)));
+    if (!Number.isInteger(number) || number < 1 || number > 10 || (slotItem(number) && slotItem(number).id !== item.id)) return;
+    onUpdate(item.id, { status: '暫存中', place: `A 區・${String(number).padStart(2, '0')} 格` }, `住宿組已確認入庫，分配至 A${String(number).padStart(2, '0')} 格。`);
+  };
+  return <><div className="space-summary"><section className="panel capacity-panel"><div className="panel-head"><div><h3>暫存格位 A01–A10</h3><p>格位由案件狀態與案件位置即時計算</p></div><div className="stat-icon blue"><Box size={19} /></div></div>
+    <div className="capacity-numbers"><strong>{occupiedSlots}<span> / 10</span></strong><span>格位使用或保留</span><Tag tone={availableSlots ? 'green' : 'red'}>尚有 {availableSlots} 格</Tag></div><div className="progress"><span style={{ width: `${(occupiedSlots / 10) * 100}%` }} /></div><div className="progress-label"><span>使用或保留 {occupiedSlots} 格</span><span>展示容量 10 格</span></div>
+    <div className="live-slot-grid">{Array.from({ length: 10 }, (_, index) => { const number = index + 1; const item = slotItem(number); const overdue = item && isOverdueActive(item); return <button key={number} className={`live-slot ${item ? overdue ? 'overdue-slot' : item.status === '待入庫確認' ? 'reserved-slot' : item.status === '等待取件' ? 'pickup-slot' : 'occupied-slot' : 'vacant-slot'}`} onClick={() => item ? onOpen(item.id) : onNotice(`A${String(number).padStart(2, '0')} 目前空位。`)}><b>A{String(number).padStart(2, '0')}</b><small>{item ? overdue ? '逾時保留' : item.status === '待入庫確認' ? '預約保留' : item.status === '等待取件' ? '待取件' : '使用中' : '空位'}</small>{item && <span>{item.name}</span>}</button>})}</div><div className="legend"><span><i className="occupied" />使用中</span><span><i className="pickup" />待取件</span><span><i className="overdue" />逾時保留</span><span><i />空位</span></div>
+  </section><section className="panel hours-panel"><div className="panel-head"><div><h3>今日開放時段</h3><p>{formatWeekday(REPORT_DATE)}</p></div><Button kind="outline" icon={Settings2} onClick={() => onNotice('時段設定為展示操作；此項不會連接正式預約資料。')}>編輯時段</Button></div>
     {timeSlots.map((slot, index) => <div className="hour-row" key={slot.time}><div className="hour-icon"><Clock3 size={16} /></div><span><b>{slot.time}</b><small>{slot.used} 件預約 / 展示時段</small></span><label className="switch"><input type="checkbox" checked={slot.open} onChange={() => onToggleTimeSlot(index)} /><span /></label></div>)}
     <div className="hours-tip"><CircleHelp size={15} /> 每日開放安排為介面展示內容，可依實際規劃調整。</div></section></div>
-    <section className="panel"><div className="panel-head"><div><h3>暫存管理提醒</h3><p>協助值班人員快速掌握空間狀況</p></div></div><div className="space-reminders"><div><div className="reminder-dot blue-dot" /><span><b>依案件狀態更新格位</b><small>物品完成取件後，將展示格位標示為可使用。</small></span></div><div><div className="reminder-dot amber-dot" /><span><b>額滿時暫停預約</b><small>空位釋出前，賣家端顯示等待空位提示。</small></span></div><div><div className="reminder-dot violet-dot" /><span><b>大型家具不進入暫存流程</b><small>登記時顯示分流提示，由買賣雙方自行安排搬運。</small></span></div></div></section></>;
+    <section className="panel intake-panel"><div className="panel-head"><div><h3>待確認入庫</h3><p>選擇空格後完成入庫，案件位置會同步更新</p></div></div>{managed.filter(item => item.status === '待入庫確認').map(item => { const currentSlot = Number(item.place?.match(/・(\d{2}) 格/)?.[1]); const existingSlotAvailable = currentSlot && slotItem(currentSlot)?.id === item.id; const choices = Array.from({ length: 10 }, (_, i) => i + 1).filter(number => !slotItem(number) || slotItem(number)?.id === item.id); return <div className="intake-row" key={item.id}><span><b>{item.name}</b><small>{item.id} · 買家 {item.buyer || '待確認'} · 取件 {formatDate(item.date)} {item.slot}</small>{item.reservationDate && <small>預約日期：{formatDate(item.reservationDate)} · 期限：{formatDate(item.pickupDeadline)}</small>}</span><select value={slotChoice[item.id] || (existingSlotAvailable ? currentSlot : '')} onChange={event => setSlotChoice(current => ({ ...current, [item.id]: event.target.value }))}><option value="">選擇空格</option>{choices.map(number => <option key={number} value={number}>A{String(number).padStart(2, '0')}</option>)}</select><Button disabled={!choices.length} onClick={() => checkin(item)}>確認入庫</Button></div>})}{!managed.some(item => item.status === '待入庫確認') && <p className="notification-empty">目前沒有待確認入庫案件。</p>}</section>
+    <section className="panel"><div className="panel-head"><div><h3>暫存管理提醒</h3><p>逾時案件仍保留格位，完成處理後才會釋出</p></div></div><div className="space-reminders"><div><div className="reminder-dot blue-dot" /><span><b>完成取件後釋出格位</b><small>案件狀態更新為完成後，格位會自動顯示空位。</small></span></div><div><div className="reminder-dot amber-dot" /><span><b>逾時案件保留原位置</b><small>住宿組完成賣家取回、捐贈或回收後才會釋出。</small></span></div><div><div className="reminder-dot violet-dot" /><span><b>大型家具分流處理</b><small>登記時顯示分流提示，由買賣雙方自行安排搬運。</small></span></div></div></section></>;
 }
 
-function Modal({ name, close, items, role, update, setPage, onReschedule, onRetrieve, onConsent, onCompletePickup, onReset, onNotifyRecipients, onNotifyBuyer, onConfirmSellerReturn, onFinalize, onDeleteTest, onOpenDeleteTest, onOpenReschedule, onOpenConsent, onStartFinalProcessing }) {
+function Modal({ name, close, items, role, update, setPage, timeSlots, onReschedule, onRetrieve, onConsent, onCompletePickup, onReset, onNotifyRecipients, onNotifyBuyer, onConfirmSellerReturn, onFinalize, onDeleteTest, onOpenDeleteTest, onOpenReschedule, onOpenConsent, onStartFinalProcessing, onReserve }) {
   const detail = name.startsWith('detail:');
   const item = detail ? items.find(value => value.id === name.split(':')[1]) : null;
-  const [date, setDate] = useState('2026-12-27');
-  const [slot, setSlot] = useState('10:00–12:00');
+  const [date, setDate] = useState(REPORT_NEXT_DAY);
+  const [slot, setSlot] = useState(() => timeSlots.find(value => value.open)?.time || '10:00–12:00');
   const [method, setMethod] = useState('捐贈');
   const [record, setRecord] = useState('已取得買家同意，依選定方式完成處理。');
   if (detail && !item) return null;
 
-  return <div className="modal-backdrop" onClick={close}><div className={`modal ${detail ? 'detail-modal' : ''}`} onClick={event => event.stopPropagation()}>
-    <button className="modal-x" onClick={close} aria-label="關閉"><X size={18} /></button>
+  const dismiss = () => { if (name === 'onboarding') localStorage.setItem('shiguang-demo-guide-done', 'yes'); close(); };
+  return <div className="modal-backdrop" onClick={dismiss}><div className={`modal ${detail ? 'detail-modal' : ''}`} onClick={event => event.stopPropagation()}>
+    <button className="modal-x" onClick={dismiss} aria-label="關閉"><X size={18} /></button>
     {name === 'reset-overdue' ? <><div className="modal-icon"><CircleHelp size={22} /></div><h2>重設 DH-2405 展示案件？</h2><p className="modal-lede">只會將這筆逾時案例恢復為初始狀態，其他案件與資料不會變更。</p><div className="contact-card"><b>桌上循環扇・DH-2405</b><span>將清除本案的展示操作歷程，重設為「待通知雙方」。</span><span>此動作不會刪除其他案件。</span></div><div className="modal-actions"><Button kind="ghost" onClick={close}>取消</Button><Button icon={Check} onClick={() => { onReset(); close(); }}>重設此案例</Button></div>
     </> : name.startsWith('delete-test:') ? <><div className="modal-icon"><Trash2 size={22} /></div><h2>刪除展示測試案件 DH-2409？</h2><p className="modal-lede">只會刪除明確標記的 DH-2409 測試案件。DH-2405 與其他案件不會變更。</p><div className="contact-card"><b>{items.find(value => value.id === name.split(':')[1])?.name || '展示測試案件'}</b><span>案件資料、通知與操作紀錄會從目前瀏覽器的 localStorage 移除。</span><span>相關展示預約格位會同步釋出。</span></div><div className="modal-actions"><Button kind="ghost" onClick={close}>取消</Button><Button icon={Trash2} onClick={() => onDeleteTest(name.split(':')[1])}>確認刪除測試案件</Button></div>
-    </> : name === 'guide' ? <><div className="modal-icon"><ShieldCheck size={22} /></div><h2>讓交接，一步一步完成</h2><p className="modal-lede">交易談妥後，賣家先交件，買家再依安排取件；若逾時，住宿組通知雙方並依買家選擇處理。</p>
-      <div className="guide-list">{[['1', '賣家登記交件', '填寫商品、買家聯絡方式與交件時段'], ['2', '住宿組確認入庫', '核對物品並更新暫存位置'], ['3', '買家收到取件安排', '查看取件位置、時段與期限'], ['4', '逾時案件協調', '通知雙方，由買家補約、取回或同意捐贈／回收'], ['5', '完成交接或處理', '確認取件或記錄物品最終處理結果']].map(([number, title, description]) => <div key={number}><span>{number}</span><section><b>{title}</b><small>{description}</small></section></div>)}</div><Button onClick={close}>了解</Button>
+    </> : name === 'guide' || name === 'onboarding' ? <><div className="modal-icon"><ShieldCheck size={22} /></div><h2>{name === 'onboarding' ? '歡迎使用拾光宿舍交接平台' : '讓交接，一步一步完成'}</h2><p className="modal-lede">先在商品瀏覽或案件中查看物品，再由賣家交件、住宿組確認入庫與暫存，最後由買家安排取件。</p>
+      <div className="guide-list">{[['1', '商品瀏覽與溝通', '查看商品資訊，透過案件訊息確認交接細節'], ['2', '賣家登記交件', '填寫商品、買家聯絡方式與交件時段'], ['3', '住宿組確認入庫', '核對物品並分配 A01–A10 暫存格'], ['4', '買家安排取件', '查看暫存位置與取件資訊，完成後確認取件'], ['5', '逾時案件處理', '住宿組通知雙方，依後續安排完成處理']].map(([number, title, description]) => <div key={number}><span>{number}</span><section><b>{title}</b><small>{description}</small></section></div>)}</div><div className="modal-actions">{name === 'onboarding' && <Button kind="ghost" onClick={() => { localStorage.setItem('shiguang-demo-guide-done', 'yes'); close(); }}>跳過導覽</Button>}<Button onClick={() => { if (name === 'onboarding') localStorage.setItem('shiguang-demo-guide-done', 'yes'); close(); }}>開始使用</Button></div>
     </> : detail ? <>
       <div className="detail-hero"><img src={item.img || fallbackPic} alt={item.name} onError={handleImageError} /><div><Tag tone={statusTone(item.status)}>{item.status}</Tag><h2>{item.name}</h2><p>{item.category}　·　案件 {item.id}</p><strong>NT$ {item.price}</strong></div></div>
-      <div className="detail-sections"><section><h3>交易資訊</h3><div className="detail-grid"><span>買家</span><b>{item.buyer}</b><span>賣家</span><b>{safeOwner(item)}</b><span>聯絡方式</span><b>{item.contact}</b></div></section>
-        <section><h3>交接安排</h3><div className="detail-grid"><span>原取件安排</span><b>{item.date}・{item.slot}</b><span>暫存位置</span><b>{item.place}</b><span>補約取件</span><b>{item.newPickupDate ? `${formatDate(item.newPickupDate)}・${item.newPickupSlot}` : '尚未補約'}</b></div></section>
+      <div className="detail-sections"><section><h3>交易資訊</h3><div className="detail-grid"><span>買家</span><b>{role === 'buyer' && item.buyer !== DEMO_BUYER ? (item.buyer ? '預約後由案件提供' : '尚未預約') : item.buyer || '尚未預約'}</b><span>賣家</span><b>{safeOwner(item)}</b><span>聯絡方式</span><b>{role === 'buyer' && item.buyer !== DEMO_BUYER ? '預約後於案件訊息聯絡' : item.contact}</b><span>交接方式</span><b>{item.place === '面交或住宿組暫存' ? '雙方協調面交或申請住宿組暫存' : '住宿組確認入庫後於指定格位取件'}</b>{item.reservationDate && <><span>預約日期</span><b>{formatDate(item.reservationDate)}</b></>}{item.pickupDeadline && <><span>取件期限</span><b>{formatDate(item.pickupDeadline)}</b></>}</div></section>
+        <section><h3>交接安排</h3><div className="detail-grid"><span>原取件安排</span><b>{formatDate(item.date)}・{item.slot}</b><span>暫存位置</span><b>{item.place}</b><span>補約取件</span><b>{item.newPickupDate ? `${formatDate(item.newPickupDate)}・${item.newPickupSlot}` : '尚未補約'}</b></div></section>
         {item.overdueCase && <section className="overdue-detail-section"><h3>逾時處理狀態</h3><div className="detail-grid"><span>逾時原因</span><b>{item.overdueReason || '超過原取件期限，尚未完成取件。'}</b><span>買家通知</span><b>{notificationStatus(item, 'buyer')}</b><span>賣家通知</span><b>{notificationStatus(item, 'seller')}</b><span>買家重新預約</span><b>{item.newPickupDate ? `${formatDate(item.newPickupDate)}・${item.newPickupSlot}` : '尚未重新預約'}</b><span>賣家取回申請</span><b>{item.returnRequestedBy === 'seller' ? '已提出，待住宿組確認' : '尚未提出'}</b><span>目前處理進度</span><b>{item.overdueStep || item.status}</b></div>
           {role === 'admin' && <div className="detail-overdue-actions">
             {item.status === '待通知雙方' && <Button icon={Bell} onClick={() => onNotifyRecipients(item.id, ['buyer', 'seller'])}>通知買家及賣家</Button>}
@@ -752,17 +887,18 @@ function Modal({ name, close, items, role, update, setPage, onReschedule, onRetr
             {item.status === '待最終處理' && item.buyerDecision === '買家同意捐贈／回收' && <form className="disposal-form" onSubmit={event => { event.preventDefault(); onFinalize(item.id, method, record); }}><b>買家已同意不再取回；記錄最終處理</b><div className="form-row"><label>處理方式<select value={method} onChange={event => setMethod(event.target.value)}><option>捐贈</option><option>回收</option></select></label><label>處理紀錄<textarea required value={record} onChange={event => setRecord(event.target.value)} /></label></div><Button type="submit" icon={Check}>完成結案</Button></form>}
           </div>}
           {role === 'seller' && item.status === '等待買家處理' && item.notifiedSeller && !item.buyerDecision && <div className="detail-overdue-actions"><Button icon={Package} onClick={() => { close(); onRetrieve(item.id); }}>我要取回物品</Button></div>}
-          {role === 'buyer' && item.status === '等待買家處理' && item.notifiedBuyer && <div className="detail-overdue-actions"><Button icon={CalendarDays} onClick={() => { close(); onOpenReschedule(item.id); }}>重新預約取件</Button><Button kind="ghost" icon={HandHeart} onClick={() => { close(); onOpenConsent(item.id); }}>同意不再取回</Button></div>}
+          {role === 'buyer' && item.buyer === DEMO_BUYER && item.status === '等待買家處理' && item.notifiedBuyer && <div className="detail-overdue-actions"><Button icon={CalendarDays} onClick={() => { close(); onOpenReschedule(item.id); }}>重新預約取件</Button><Button kind="ghost" icon={HandHeart} onClick={() => { close(); onOpenConsent(item.id); }}>同意不再取回</Button></div>}
         </section>}
         <section><h3>交接與處理紀錄</h3><div className="history-list">{(item.history || []).map((entry, index) => <div key={`${entry.time}-${index}`}><span>{entry.time}</span><b>{entry.text}</b></div>)}</div></section>
         {item.handlingMethod && <section><h3>最終處理結果</h3><div className="detail-grid"><span>處理方式</span><b>{item.handlingMethod}</b><span>處理紀錄</span><b>{item.processingRecord}</b></div></section>}
       </div>
       <div className="modal-actions">
-        {role === 'admin' && item.status === '待入庫確認' && <Button onClick={() => update(item.id, { status: '暫存中', place: 'A 區・05 格' }, '住宿組已確認物品入庫。')}>確認入庫</Button>}
+        {role === 'admin' && item.status === '待入庫確認' && <Button onClick={() => { close(); setPage('space'); }}>前往格位管理入庫</Button>}
         {role === 'admin' && item.status === '暫存中' && <Button onClick={() => onNotifyBuyer(item.id)}>通知買家取件</Button>}
-        {role === 'buyer' && item.status === '等待取件' && <Button icon={Check} onClick={() => update(item.id, { status: '已完成', place: '已完成取件' }, '買家已確認完成取件。')}>確認取件完成</Button>}
-        {role === 'buyer' && item.status === '買家已重新預約' && <Button icon={Check} onClick={() => onCompletePickup(item.id)}>確認已完成取件</Button>}
-        {item.overdueCase && isOverdueActive(item) && <Button kind="outline" onClick={() => { close(); setPage('overdue'); }}>前往逾時處理</Button>}
+        {role === 'buyer' && item.buyer === DEMO_BUYER && item.status === '等待取件' && <Button icon={Check} onClick={() => update(item.id, { status: '已完成', place: '已完成取件' }, '買家已確認完成取件。')}>確認取件完成</Button>}
+        {role === 'buyer' && item.buyer === DEMO_BUYER && item.status === '買家已重新預約' && <Button icon={Check} onClick={() => onCompletePickup(item.id)}>確認已完成取件</Button>}
+        {role === 'buyer' && item.status === '上架中' && !item.buyer && <Button icon={ShoppingBag} onClick={() => { onReserve(item.id); close(); }}>預約此商品</Button>}
+        {item.overdueCase && isOverdueActive(item) && (role !== 'buyer' || item.buyer === DEMO_BUYER) && <Button kind="outline" onClick={() => { close(); setPage('overdue'); }}>前往逾時處理</Button>}
         {role === 'seller' && item.status === '待入庫確認' && <span className="detail-hint">目前等待住宿組確認預約</span>}
         {role === 'admin' && item.isTestData && item.id === 'DH-2409' && <Button kind="outline" icon={Trash2} onClick={() => onOpenDeleteTest(item.id)}>刪除測試案件</Button>}
       </div>
@@ -770,9 +906,9 @@ function Modal({ name, close, items, role, update, setPage, onReschedule, onRetr
       const current = items.find(value => value.id === name.split(':')[1]);
       return <><div className="modal-icon"><CalendarDays size={22} /></div><h2>重新預約取件</h2><p className="modal-lede">請選擇住宿組開放的日期與時段。實際補約期限依住宿組通知為準。</p>
         <form className="simple-action-form" onSubmit={event => { event.preventDefault(); onReschedule(current.id, date, slot); }}>
-          <label>新的取件日期<input type="date" required value={date} onChange={event => setDate(event.target.value)} /></label>
-          <label>取件時段<select value={slot} onChange={event => setSlot(event.target.value)}><option>10:00–12:00</option><option>14:00–16:00</option><option>16:00–18:00</option></select></label>
-          <div className="modal-actions"><Button kind="ghost" onClick={close}>取消</Button><Button type="submit" icon={Check}>確認補約</Button></div>
+          <label>新的取件日期<input type="date" min={REPORT_DATE} required value={date} onChange={event => setDate(event.target.value)} /></label>
+          <label>取件時段<select value={timeSlots.some(value => value.open && value.time === slot) ? slot : timeSlots.find(value => value.open)?.time || ''} onChange={event => setSlot(event.target.value)} disabled={!timeSlots.some(value => value.open)}>{timeSlots.filter(value => value.open).map(value => <option key={value.time}>{value.time}</option>)}</select></label>
+          <div className="modal-actions"><Button kind="ghost" onClick={close}>取消</Button><Button type="submit" disabled={!timeSlots.some(value => value.open) || date < REPORT_DATE} icon={Check}>確認補約</Button></div>
         </form>
       </>;
     })() : name.startsWith('seller-return:') ? (() => {
